@@ -1,0 +1,86 @@
+PolicyTemplates:
+  HighSecurity:
+    ActivationDuration: PT4H
+    ActivationRequirement: "MultiFactorAuthentication,Justification,Ticketing"
+    ApprovalRequired: true
+    Approvers:
+      - id: "11111111-2222-3333-4444-555555555555"
+        description: "Privileged Access CAB"
+        type: group
+    AllowPermanentEligibility: false
+    MaximumEligibilityDuration: P30D
+    Notification_Activation_Alert:
+      isDefaultRecipientEnabled: true
+      notificationLevel: All
+      Recipients:
+        - soc-alerts@contoso.com
+    Notification_Activation_Admin:
+      isDefaultRecipientEnabled: true
+      notificationLevel: All
+      Recipients:
+        - identity-team@contoso.com
+    Notification_Eligibility_Alert:
+      isDefaultRecipientEnabled: true
+      notificationLevel: All
+      Recipients:
+        - soc-alerts@contoso.com
+
+  Standard:
+    ActivationDuration: PT8H
+    ActivationRequirement: "MultiFactorAuthentication,Justification"
+    ApprovalRequired: false
+    AllowPermanentEligibility: false
+    MaximumEligibilityDuration: P180D
+    Notification_Activation_Alert:
+      isDefaultRecipientEnabled: true
+      notificationLevel: All
+      Recipients: []
+
+  ReadOnly:
+    ActivationDuration: PT8H
+    ActivationRequirement: Justification
+    ApprovalRequired: false
+    AllowPermanentEligibility: true
+    Notification_Activation_Alert:
+      isDefaultRecipientEnabled: false
+      notificationLevel: Critical
+      Recipients: []
+
+EntraRoles:
+  Policies:
+    - RoleName: Security Administrator
+      PolicySource: template
+      Template: HighSecurity
+
+    - RoleName: Privileged Role Administrator
+      PolicySource: template
+      Template: HighSecurity
+      Override:
+        ActivationDuration: PT2H
+        Notification_Activation_Alert:
+          isDefaultRecipientEnabled: true
+          notificationLevel: All
+          Recipients:
+            - soc-alerts@contoso.com
+            - paim-team@contoso.com
+
+    - RoleName: User Administrator
+      PolicySource: template
+      Template: Standard
+
+    - RoleName: Global Reader
+      PolicySource: template
+      Template: ReadOnly
+
+    - RoleName: Reports Reader
+      PolicySource: inline
+      Settings:
+        ActivationDuration: PT4H
+        ActivationRequirement: Justification
+        ApprovalRequired: false
+        AllowPermanentEligibility: false
+        MaximumEligibilityDuration: P90D
+        Notification_Activation_Alert:
+          isDefaultRecipientEnabled: true
+          notificationLevel: All
+          Recipients: []
