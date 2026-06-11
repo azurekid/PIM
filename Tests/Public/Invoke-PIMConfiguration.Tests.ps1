@@ -160,6 +160,60 @@ Describe 'Invoke-PIMConfiguration' {
         }
     }
 
+    Context 'TemplateDirectory with individual template files' {
+        BeforeAll {
+            $templateDir = Join-Path $testDir 'templates'
+            New-Item -ItemType Directory -Path $templateDir -Force | Out-Null
+
+            # Individual template file — settings only, filename = template name
+            @'
+{
+  "ActivationDuration": "PT4H",
+  "ApprovalRequired": true
+}
+'@ | Set-Content -Path (Join-Path $templateDir 'HighSecurity.json') -Encoding UTF8
+
+            # Single-role config file referencing the template by name
+            $singleRoleJson = @'
+{
+  "RoleName": "Security Administrator",
+  "PolicySource": "template",
+  "Template": "HighSecurity"
+}
+'@
+            $singleRoleFile = Join-Path $testDir 'single-role.json'
+            $singleRoleJson | Set-Content -Path $singleRoleFile -Encoding UTF8
+        }
+
+        It 'Loads templates from a directory using filename as template name' {
+            Mock -CommandName 'Set-PIMRolePolicy' -MockWith { } -ModuleName PIM
+            Invoke-PIMConfiguration -ConfigurationFile $singleRoleFile `
+                                    -TemplateDirectory $templateDir -WhatIf
+            Should -Invoke 'Set-PIMRolePolicy' -Times 0 -ModuleName PIM
+        }
+
+        It 'Resolves template by name derived from filename' {
+            $privateDir = Join-Path $modulePath 'Private'
+            . (Join-Path $privateDir 'Resolve-PIMTemplate.ps1')
+
+            $templates = @{
+                HighSecurity = @{
+                    ActivationDuration = 'PT4H'
+                    ApprovalRequired   = $true
+                }
+            }
+            $policyConfig = @{
+                RoleName     = 'Security Administrator'
+                PolicySource = 'template'
+                Template     = 'HighSecurity'
+            }
+
+            $result = Resolve-PIMTemplate -PolicyConfig $policyConfig -Templates $templates
+            $result['ActivationDuration'] | Should -Be 'PT4H'
+            $result['ApprovalRequired']   | Should -Be $true
+        }
+    }
+
     Context 'Error handling' {
         It 'Throws on a non-existent configuration file' {
             { Invoke-PIMConfiguration -ConfigurationFile 'C:\nonexistent\config.json' } | Should -Throw

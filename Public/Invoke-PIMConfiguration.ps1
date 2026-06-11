@@ -19,16 +19,30 @@ function Invoke-PIMConfiguration {
           Override      - Hashtable of settings that override the template values.
           Settings      - Inline settings block (required when PolicySource = 'inline').
 
+        When using -TemplateDirectory, each file in the directory is loaded as a named
+        template. The template name is derived from the filename (without extension).
+        Each file should contain only the settings object for that template.
+
         YAML support requires the 'powershell-yaml' module to be installed.
     .PARAMETER ConfigurationFile
-        Path to the JSON or YAML configuration file.
+        Path to the JSON or YAML configuration file. Three formats are supported:
+          1. Full config with EntraRoles.Policies array (and optional PolicyTemplates section).
+          2. Single role entry — a bare object with a top-level 'RoleName' key.
+          3. Legacy: an EntraRoles section without a Policies array key.
+        YAML support requires the 'powershell-yaml' module to be installed.
     .PARAMETER TemplateFile
         Optional path to a separate JSON or YAML file containing PolicyTemplates.
         If templates are also defined in ConfigurationFile, the TemplateFile takes
         precedence for shared template names.
+    .PARAMETER TemplateDirectory
+        Optional path to a directory of individual template files. Each file is loaded
+        as a named template using the filename (without extension) as the template name.
+        Templates from this directory take precedence over those in ConfigurationFile
+        or TemplateFile for shared template names.
     .EXAMPLE
-        # Apply configuration from a JSON file
-        Invoke-PIMConfiguration -ConfigurationFile '.\pim-config.json'
+        # Apply a single role config using templates from a directory
+        Invoke-PIMConfiguration -ConfigurationFile '.\EntraRoles\Security-Administrator.json' `
+                                -TemplateDirectory '.\Templates'
 
     .EXAMPLE
         # Use a separate templates file
@@ -37,7 +51,8 @@ function Invoke-PIMConfiguration {
 
     .EXAMPLE
         # Preview changes without applying them
-        Invoke-PIMConfiguration -ConfigurationFile '.\pim-config.json' -WhatIf
+        Invoke-PIMConfiguration -ConfigurationFile '.\EntraRoles\Security-Administrator.json' `
+                                -TemplateDirectory '.\Templates' -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
@@ -47,7 +62,11 @@ function Invoke-PIMConfiguration {
 
         [Parameter()]
         [ValidateScript({ -not $_ -or (Test-Path $_ -PathType Leaf) })]
-        [string]$TemplateFile
+        [string]$TemplateFile,
+
+        [Parameter()]
+        [ValidateScript({ -not $_ -or (Test-Path $_ -PathType Container) })]
+        [string]$TemplateDirectory
     )
 
     #region Load configuration file
@@ -87,18 +106,40 @@ function Invoke-PIMConfiguration {
             }
         }
     }
+
+    if ($TemplateDirectory) {
+        $templateFiles = Get-ChildItem -Path $TemplateDirectory -File |
+            Where-Object { $_.Extension -in @('.json', '.yml', '.yaml') }
+
+        foreach ($file in $templateFiles) {
+            $templateName    = $file.BaseName
+            $templateContent = Import-PIMConfigFile -Path $file.FullName
+            $templates[$templateName] = if ($templateContent -is [hashtable]) {
+                $templateContent
+            }
+            else {
+                ConvertTo-Hashtable -InputObject $templateContent
+            }
+        }
+    }
     #endregion
 
-    #region Process EntraRoles policies
-    $entraRoles = $config.EntraRoles
-    if (-not $entraRoles) {
-        Write-Warning "No 'EntraRoles' section found in the configuration file. Nothing to process."
-        return
+    #region Resolve policies list
+    # Support single-entry config files (a bare role object) as well as the full
+    # EntraRoles.Policies array format.
+    $policies = $null
+
+    if ($config.EntraRoles) {
+        $entraRoles = $config.EntraRoles
+        $policies   = $entraRoles.Policies ?? $entraRoles['Policies']
+    }
+    elseif ($config.RoleName) {
+        # Single role entry — wrap it so the loop below works uniformly.
+        $policies = @($config)
     }
 
-    $policies = $entraRoles.Policies ?? $entraRoles['Policies']
     if (-not $policies) {
-        Write-Warning "No 'Policies' defined under 'EntraRoles'. Nothing to process."
+        Write-Warning "No 'EntraRoles' section or top-level 'RoleName' found in the configuration file. Nothing to process."
         return
     }
 
